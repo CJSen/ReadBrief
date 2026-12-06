@@ -150,10 +150,10 @@ jobs:
         # 不依赖已被废弃的 macos-13(Intel) runner，长期可用。
         # Windows：x86_64 原生编译，产出 nsis 安装包（ReadBrief_x.y.z_x64-setup.exe）。
         include:
-          - os: macos-14
+          - os: macos-15
             target: x86_64-apple-darwin
             arch: x64
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             arch: aarch64
           - os: windows-2022
