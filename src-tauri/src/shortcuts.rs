@@ -270,12 +270,18 @@ fn capture_selection(app: tauri::AppHandle) -> CapturedText {
                 extra_params: None,
             };
         }
-        let text = read_selection_text().unwrap_or_default();
-        if !text.trim().is_empty() {
-            // 只记长度,不记内容(隐私承诺:日志不含任何文本)
-            log::info!("划词捕获成功: source=selection len={}", text.chars().count());
+        // AX 多路读取(毫秒级)→ 进程内 ⌘C 兜底(百毫秒级),详见 selection_mac.rs
+        let outcome = crate::selection_mac::capture();
+        if !outcome.text.trim().is_empty() {
+            // 只记长度与路径,不记内容(隐私承诺:日志不含任何文本)
+            log::info!(
+                "划词捕获成功: path={} len={} 耗时={}ms",
+                outcome.path,
+                outcome.text.chars().count(),
+                outcome.elapsed_ms
+            );
             return CapturedText {
-                text,
+                text: outcome.text,
                 source: "selection".to_string(),
                 prompt_id: None,
                 service_id: None,
@@ -283,7 +289,11 @@ fn capture_selection(app: tauri::AppHandle) -> CapturedText {
             };
         }
         // 无选中文本:输入区留空,由用户手动粘贴或输入
-        log::info!("划词捕获为空: source=empty");
+        log::info!(
+            "划词捕获为空: path={} 耗时={}ms",
+            outcome.path,
+            outcome.elapsed_ms
+        );
         CapturedText {
             text: String::new(),
             source: "empty".to_string(),
@@ -329,24 +339,6 @@ fn capture_selection(app: tauri::AppHandle) -> CapturedText {
             extra_params: None,
         }
     }
-}
-
-/// 读取前台应用选中文本 —— pot-desktop 同款方案:
-/// `selection::get_text()` = AX 读取优先,失败时 AppleScript 模拟 ⌘C 复制(自动保存/恢复剪贴板)兜底。
-/// 相比纯 AX 在 Safari 等应用中读取更可靠。
-#[cfg(target_os = "macos")]
-fn read_selection_text() -> Option<String> {
-    if !accessibility_trusted() {
-        return None;
-    }
-    let text = selection::get_text();
-    // debug 细分:AX 返回 0 字符多为目标应用不支持辅助功能属性(如 Safari 部分场景),
-    // 与「有选中文本但为纯空白」区分,便于定位划词失败原因
-    log::debug!("AX 选中文本读取: len={}", text.chars().count());
-    if text.trim().is_empty() {
-        return None;
-    }
-    Some(text)
 }
 
 #[cfg(target_os = "macos")]

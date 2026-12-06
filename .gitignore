@@ -39,6 +39,7 @@ src-tauri/gen/
 *.sln
 *.sw?
 .DS_Store
+video
 
 # AI agent working directories
 .workbuddy/

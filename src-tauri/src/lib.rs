@@ -5,7 +5,10 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod history;
+pub mod logging;
 pub mod native;
+#[cfg(target_os = "macos")]
+pub mod selection_mac;
 pub mod shortcuts;
 pub mod tray;
 pub mod windows;
@@ -35,7 +38,7 @@ mod history_tests;
 use history::AppState;
 use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
+use tauri_plugin_log::{Target, TargetKind};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -184,25 +187,32 @@ fn setup_app<R: tauri::Runtime>(app: &mut tauri::App<R>) -> Result<(), Box<dyn s
     }
 }
 
-/// 日志插件:Stdout(开发可见) + 文件轮转落盘。
-/// 日志与配置/数据库同目录(~/Library/Application Support/ReadBrief/),「打开数据文件夹」一键可达。
+/// 日志插件:Stdout(开发可见) + 文件落盘。日志与配置/数据库同目录
+/// (~/Library/Application Support/ReadBrief/),「打开数据文件夹」一键可达。
+///
+/// 文件目标不用内置 `TargetKind::Folder`,而用自定义 `FileWriter`(见 logging.rs):
+/// 内置目标启动时打开一次句柄并一直持有,用户运行中删掉 readbrief.log 后写入仍指向
+/// 已 unlink 的 inode,文件再也不会重建。自定义写入器每次落盘前检查文件是否还在,
+/// 失效即重开;轮转(5MB × 3)也由它接管。
 /// 级别上限 Debug,实际输出由 apply_diagnostics_level 运行时控制。
 fn build_log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let log_path = crate::db::app_data_dir().join("readbrief.log");
+    // 用插件 re-export 的 fern,避免自己引入的版本与之不一致(TargetKind::Dispatch 要同一个类型)
+    let file_target = tauri_plugin_log::fern::Dispatch::new().chain(Box::new(
+        crate::logging::FileWriter::new(log_path),
+    ) as Box<dyn std::io::Write + Send>);
+
     tauri_plugin_log::Builder::new()
         .targets([
             Target::new(TargetKind::Stdout),
-            Target::new(TargetKind::Folder {
-                path: crate::db::app_data_dir(),
-                file_name: Some("readbrief".into()),
-            }),
+            Target::new(TargetKind::Dispatch(file_target)),
         ])
         .level(log::LevelFilter::Debug)
-        .max_file_size(5 * 1024 * 1024)
-        .rotation_strategy(RotationStrategy::KeepSome(3))
         .format(|out, message, record| {
             out.finish(format_args!(
+                // 毫秒级时间戳:取词/流式这类毫秒级优化必须能测出前后差异
                 "[{}][{}][{}] {}",
-                chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+                chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
                 record.level(),
                 record.target(),
                 message

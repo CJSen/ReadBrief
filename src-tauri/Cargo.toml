@@ -1,6 +1,6 @@
 [package]
 name = "readbrief"
-version = "0.10.9"
+version = "0.10.10"
 description = "划词 AI 总结桌面软件"
 authors = ["ReadBrief"]
 edition = "2021"
@@ -40,14 +40,19 @@ png = "0.17"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
+# accessibility-ng 内部用的是 core-foundation 0.9,其 AXAttribute/CFString 与 0.10 是不同类型。
+# 取词模块(AX 部分)统一用这份 0.9,避免两套 CFString 互不兼容。
+cf09 = { package = "core-foundation", version = "0.9" }
 # 自启动兜底:launchctl 的域目标需要 gui/<uid> 形式,此处取当前用户 uid
 libc = "0.2"
 objc2 = "0.6"
-objc2-app-kit = "0.3"
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem"] }
 objc2-foundation = "0.3"
-# 划词捕获:AX 优先 + AppleScript(模拟 ⌘C,自动恢复剪贴板)兜底 —— pot-desktop 同款成熟方案,
-# 解决纯 AX 在部分应用(Safari 等)读不到选中文本的问题
-selection = "1.2.0"
+# 划词捕获(见 selection_mac.rs):AX 多路读取 + 进程内 CGEvent 模拟 ⌘C 兜底。
+# 不再依赖 selection crate —— 它的 macOS 实现只能落到 osascript 子进程(0.4~1.5s)。
+accessibility-ng = "0.1"
+accessibility-sys-ng = "0.1"
+core-graphics = "0.25"
 
 # Windows 平台层依赖(仅 Windows 编译)
 [target.'cfg(windows)'.dependencies]

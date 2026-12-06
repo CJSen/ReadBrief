@@ -57,6 +57,24 @@ struct AiEvent {
 /// 请求超时:60s(此前前端 fetch 无超时兜底,服务端长时间无响应会永久转圈)
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// 全进程共用一个 HTTP 客户端。
+///
+/// 每次请求都 `Client::builder().build()` 会丢掉连接池,日志里每次都是
+/// `starting new connection` —— 每个请求都要重新 TCP 握手(走系统代理时还要多一跳)。
+/// 复用后同一 host 的连接可保持存活,流式请求的首字延迟少一次 RTT。
+fn http_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(REQUEST_TIMEOUT)
+            .build()
+            .unwrap_or_else(|e| {
+                log::warn!("HTTP 客户端构建失败,回退默认配置: {e}");
+                reqwest::Client::new()
+            })
+    })
+}
+
 /// 划词总结/翻译快捷键在 deepseek 服务下的默认附加参数(关闭思考)。
 /// 无注释的纯净 JSON:此值直接进入请求体,注释版仅用于设置页展示。
 pub const DEEPSEEK_DISABLE_THINKING: &str = r#"{ "thinking": { "type": "disabled" } }"#;
@@ -542,14 +560,7 @@ pub async fn ai_stream(
         }
     };
 
-    let client = match reqwest::Client::builder().timeout(REQUEST_TIMEOUT).build() {
-        Ok(c) => c,
-        Err(e) => {
-            log::warn!("HTTP 客户端构建失败: id={request_id}: {e}");
-            emit_error(&app, &request_id, &AppError::from(e));
-            return Ok(());
-        }
-    };
+    let client = http_client();
 
     let mut header_map = reqwest::header::HeaderMap::new();
     for (k, v) in &headers {
@@ -730,7 +741,7 @@ pub async fn ai_test(config: AiServiceConfig) -> AppResult<serde_json::Value> {
     };
     let (url, headers, body) = build_request(&req, &config)?;
 
-    let client = reqwest::Client::builder().timeout(REQUEST_TIMEOUT).build()?;
+    let client = http_client();
     let mut header_map = reqwest::header::HeaderMap::new();
     for (k, v) in &headers {
         if let (Ok(kh), Ok(vh)) = (
@@ -783,7 +794,7 @@ pub async fn ai_list_models(config: AiServiceConfig) -> AppResult<Vec<String>> {
         })
         .trim_end_matches('/');
 
-    let client = reqwest::Client::builder().timeout(REQUEST_TIMEOUT).build()?;
+    let client = http_client();
 
     match config.protocol.as_str() {
         // DeepSeek 官方为 OpenAI 兼容协议:GET {base}/models
