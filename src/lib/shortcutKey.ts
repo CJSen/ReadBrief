@@ -1,4 +1,5 @@
 import type React from "react";
+import { isMac } from "./platform";
 
 /**
  * 解析快捷键录制时的「实体键」token。
@@ -19,10 +20,10 @@ export function resolveShortcutKey(e: React.KeyboardEvent): string {
 /**
  * 将快捷键 token（Cmd/Ctrl/Alt/Shift 或实体键）渲染为显示标签。
  *
- * 两端统一用文字（Cmd/Ctrl/Alt/Shift），不再使用 ⌘⌃⌥⇧ 符号，
- * 避免 Windows 用户不熟悉 ⌃ 代表的困惑，且 Mac/Win 视觉一致。
- * 加速器字符串本身已按平台携带 Cmd / Ctrl（见 config.rs 默认绑定），
- * 因此本函数无需再做平台分支。
+ * 统一用文字标签，不用 ⌘⌃⌥⇧ 符号（Windows 用户不认识 ⌃/⌥）。
+ * 唯一平台差异：macOS 上 Alt 键帽显示为 Option（键上刻的就是 option），
+ * Windows 保持 Alt。**仅影响显示**，存储与比较仍用加速器 token "Alt"，
+ * 否则会与 tauri global-hotkey 的解析及历史配置对不上。
  */
 const MOD_LABELS: Record<string, string> = {
   CMD: "Cmd",
@@ -31,7 +32,23 @@ const MOD_LABELS: Record<string, string> = {
   SHIFT: "Shift",
 };
 
+/* macOS 的修饰键别名（仅显示层） */
+const MAC_MOD_LABELS: Record<string, string> = {
+  ALT: "Option",
+};
+
+let macCached: boolean | null = null;
+function onMac(): boolean {
+  if (macCached === null) macCached = isMac();
+  return macCached;
+}
+
 export function keySymbol(k: string): string {
   if (!k || k === " ") return "Space";
-  return MOD_LABELS[k.toUpperCase()] ?? k;
+  const up = k.toUpperCase();
+  if (onMac()) {
+    const mac = MAC_MOD_LABELS[up];
+    if (mac) return mac;
+  }
+  return MOD_LABELS[up] ?? k;
 }
