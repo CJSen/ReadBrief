@@ -1,6 +1,6 @@
 [package]
 name = "readbrief"
-version = "0.10.10"
+version = "0.10.11"
 description = "划词 AI 总结桌面软件"
 authors = ["ReadBrief"]
 edition = "2021"
@@ -46,7 +46,8 @@ cf09 = { package = "core-foundation", version = "0.9" }
 # 自启动兜底:launchctl 的域目标需要 gui/<uid> 形式,此处取当前用户 uid
 libc = "0.2"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem"] }
+# NSWorkspace/NSRunningApplication: 取词失败诊断需要记录「捕获瞬间的前台应用」
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSPasteboardItem", "NSWorkspace", "NSRunningApplication"] }
 objc2-foundation = "0.3"
 # 划词捕获(见 selection_mac.rs):AX 多路读取 + 进程内 CGEvent 模拟 ⌘C 兜底。
 # 不再依赖 selection crate —— 它的 macOS 实现只能落到 osascript 子进程(0.4~1.5s)。

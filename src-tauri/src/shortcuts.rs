@@ -272,13 +272,27 @@ fn capture_selection(app: tauri::AppHandle) -> CapturedText {
         }
         // AX 多路读取(毫秒级)→ 进程内 ⌘C 兜底(百毫秒级),详见 selection_mac.rs
         let outcome = crate::selection_mac::capture();
+        // 兜底诊断:区分「AX 卡住」「⌘C 没发出」「⌘C 发出但剪贴板没变」三种失败
+        if let Some(d) = outcome.copy.as_ref() {
+            log::info!(
+                "⌘C 兜底诊断: ax={}ms posted={} resent={} 落地={} 还原={} guard={} 前台={}",
+                outcome.ax_ms,
+                d.posted,
+                d.resent,
+                d.landings,
+                d.restored,
+                d.guard,
+                outcome.front
+            );
+        }
         if !outcome.text.trim().is_empty() {
             // 只记长度与路径,不记内容(隐私承诺:日志不含任何文本)
             log::info!(
-                "划词捕获成功: path={} len={} 耗时={}ms",
+                "划词捕获成功: path={} len={} 耗时={}ms ax={}ms",
                 outcome.path,
                 outcome.text.chars().count(),
-                outcome.elapsed_ms
+                outcome.elapsed_ms,
+                outcome.ax_ms
             );
             return CapturedText {
                 text: outcome.text,
@@ -290,9 +304,10 @@ fn capture_selection(app: tauri::AppHandle) -> CapturedText {
         }
         // 无选中文本:输入区留空,由用户手动粘贴或输入
         log::info!(
-            "划词捕获为空: path={} 耗时={}ms",
+            "划词捕获为空: path={} 耗时={}ms ax={}ms",
             outcome.path,
-            outcome.elapsed_ms
+            outcome.elapsed_ms,
+            outcome.ax_ms
         );
         CapturedText {
             text: String::new(),
